@@ -24,5 +24,6 @@ crud_ejecutar(function () use ($conn, $data) {
         'direccion' => validar_texto($data['direccion'] ?? '', 'dirección', 500),
         'tipo_cliente' => $tipo,
         'dias_credito' => $dias,
+        'categoria' => validar_opcion($data['categoria'] ?? 'frecuente', ['frecuente', 'paso'], 'categoría de cliente'),
     ], 'Cliente');
 });

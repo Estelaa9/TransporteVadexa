@@ -1042,6 +1042,7 @@ body {
 .col-12 { grid-column: span 12; }
 .col-8  { grid-column: span 8; }
 .col-6  { grid-column: span 6; }
+.col-5  { grid-column: span 5; }
 .col-4  { grid-column: span 4; }
 .col-3  { grid-column: span 3; }
 .col-2  { grid-column: span 2; }
@@ -1354,3 +1355,12 @@ tr[data-pag-oculta] { display: none; }
 .disp-con_viajes i { color: #2563eb; }
 .disp-no_habilitado i { color: #dc2626; }
 .disp-viajes { display: flex; flex-direction: column; gap: 2px; margin-top: 4px; font-size: 11.5px; color: #475569; }
+
+/* Avisos de cobranza: contador en el menú y enlace en el KPI del dashboard. */
+.nav-alerta { min-width: 20px; padding: 1px 6px; border-radius: 10px; font-size: 11px; font-weight: 700; line-height: 16px; text-align: center; color: #fff; }
+.nav-alerta.vencida { background: #dc2626; }
+.nav-alerta.proxima { background: #d97706; }
+.kpi-alerta { display: inline-block; margin-top: 4px; font-size: 11px; font-weight: 600; text-decoration: none; }
+.kpi-alerta.vencida { color: #dc2626; }
+.kpi-alerta.proxima { color: #b45309; }
+.kpi-alerta:hover { text-decoration: underline; }

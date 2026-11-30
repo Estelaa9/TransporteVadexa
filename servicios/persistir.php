@@ -26,9 +26,26 @@ try {
     $horaFin = $horaFin === '' ? date('H:i:s', strtotime("$fecha $hora +4 hours")) : validar_hora($horaFin);
     if (!$horaFin || $horaFin === $hora) throw new InvalidArgumentException('Ingrese una hora de fin estimada distinta de la hora de inicio.');
 
-    $clienteId = (int)($data['cliente_id'] ?? 0);
-    $cliente = db_one($conn, 'SELECT id, documento, tipo_cliente FROM clientes WHERE id = ?', 'i', [$clienteId]);
-    if (!$cliente) throw new InvalidArgumentException('Seleccione un cliente registrado.');
+    // Cliente frecuente (del módulo Clientes) o cliente de paso (se registra o reutiliza aquí por su documento).
+    $clienteModo = validar_opcion($data['cliente_modo'] ?? 'frecuente', ['frecuente', 'paso'], 'tipo de cliente del servicio');
+    $clientePaso = null;
+    if ($clienteModo === 'paso') {
+        $doc = preg_replace('/\s+/', '', (string)($data['cliente_documento'] ?? ''));
+        if (!validar_dni($doc) && !validar_ruc($doc)) throw new InvalidArgumentException('Ingrese el DNI (8 dígitos) o un RUC válido del cliente de paso.');
+        $clientePaso = [
+            'nombre' => validar_texto($data['cliente_nombre'] ?? '', 'nombre del cliente de paso', 150, true),
+            'documento' => $doc,
+            'telefono' => validar_texto($data['cliente_telefono'] ?? '', 'teléfono del cliente de paso', 20),
+            'tipo_cliente' => (validar_ruc($doc) && str_starts_with($doc, '20')) ? 'Empresa' : 'Persona',
+        ];
+        $cliente = db_one($conn, 'SELECT id, documento, tipo_cliente, categoria FROM clientes WHERE documento = ?', 's', [$doc])
+            ?: ['id' => 0, 'documento' => $doc, 'tipo_cliente' => $clientePaso['tipo_cliente'], 'categoria' => 'paso'];
+        $clienteId = (int)$cliente['id'];
+    } else {
+        $clienteId = (int)($data['cliente_id'] ?? 0);
+        $cliente = db_one($conn, 'SELECT id, documento, tipo_cliente, categoria FROM clientes WHERE id = ?', 'i', [$clienteId]);
+        if (!$cliente) throw new InvalidArgumentException('Seleccione un cliente registrado.');
+    }
 
     $modalidad = validar_opcion($data['modalidad'] ?? 'propio', ['propio', 'tercerizado'], 'modalidad');
     $tipoComprobante = validar_opcion($data['tipo_comprobante'] ?? 'FACTURA', ['FACTURA', 'BOLETA', 'SIN_COMPROBANTE'], 'comprobante');
@@ -104,6 +121,24 @@ try {
         $estado = validar_opcion($data['estado_servicio'] ?? 'programado', ['programado', 'en_ruta', 'finalizado'], 'estado');
     }
     $values['estado_servicio'] = $estado;
+
+    // Cliente de paso: se crea si el documento es nuevo; si ya existe se reutiliza.
+    // Solo se actualizan sus datos si sigue siendo «de paso» y el servicio aún no tiene comprobante.
+    if ($clientePaso) {
+        $usuarioCli = (string)$_SESSION['usuario'];
+        if ($clienteId === 0) {
+            db_query($conn, "INSERT INTO clientes (nombre, documento, telefono, tipo_cliente, dias_credito, categoria, created_by) VALUES (?, ?, ?, ?, 0, 'paso', ?)",
+                'sssss', [$clientePaso['nombre'], $clientePaso['documento'], $clientePaso['telefono'], $clientePaso['tipo_cliente'], $usuarioCli]);
+            $clienteId = (int)mysqli_insert_id($conn);
+            auditar('crear', 'clientes', $clienteId, null, $clientePaso + ['categoria' => 'paso']);
+        } elseif ($cliente['categoria'] === 'paso' && empty($original['comprobante_id'])) {
+            $antesCli = db_one($conn, 'SELECT * FROM clientes WHERE id = ?', 'i', [$clienteId]);
+            db_query($conn, 'UPDATE clientes SET nombre = ?, telefono = ?, tipo_cliente = ?, updated_by = ? WHERE id = ?',
+                'ssssi', [$clientePaso['nombre'], $clientePaso['telefono'], $clientePaso['tipo_cliente'], $usuarioCli, $clienteId]);
+            auditar('editar', 'clientes', $clienteId, $antesCli, $clientePaso);
+        }
+        $values['cliente_id'] = $clienteId;
+    }
 
     if ($modalidad === 'propio') {
         $cruce = servicio_buscar_cruce($conn, $id, $fecha, $hora, $horaFin, $values['vehiculo_id'], $values['conductor_id']);

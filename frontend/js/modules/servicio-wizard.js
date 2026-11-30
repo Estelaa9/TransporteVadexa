@@ -7,7 +7,7 @@ import { api, showToast, fmt, esc, isoLocal } from '../api.js';
 
 const PASOS = ['Cliente', 'Modalidad del servicio', 'Asignación', 'Confirmación'];
 const AYUDA = [
-  'Seleccione el cliente y programe la fecha y el horario del servicio.',
+  'Elija si es un cliente frecuente o de paso, identifíquelo y programe la fecha y el horario del servicio.',
   'Indique el tipo de servicio, la ruta, la carga y la tarifa.',
   'Elija si el servicio se atiende con flota propia o con un proveedor tercerizado y asigne la unidad.',
   'Revise los datos. Para corregir algo use «Editar» en la sección correspondiente.',
@@ -44,8 +44,22 @@ export function crearAsistenteServicio({ getServicios, onGuardado }) {
           <div id="srvw-bloqueado"></div>
 
           <section data-paso="1" class="form-grid">
-            <div class="col-12 form-group"><label class="form-label" for="w-cliente">Cliente *</label>
+            <div class="col-12 form-group">
+              <div class="srvw-opciones" role="radiogroup" aria-label="Tipo de cliente">
+                <label class="srvw-opcion"><input type="radio" name="w-cli-modo" value="frecuente" checked>
+                  <span><i class="bi bi-star-fill"></i><strong>Cliente frecuente</strong><small>Prioritario, registrado en el módulo Clientes</small></span></label>
+                <label class="srvw-opcion"><input type="radio" name="w-cli-modo" value="paso">
+                  <span><i class="bi bi-person-walking"></i><strong>Cliente de paso</strong><small>Usa el servicio una sola vez</small></span></label>
+              </div></div>
+            <div class="col-12 form-group" data-climodo="frecuente"><label class="form-label" for="w-cliente">Cliente frecuente *</label>
               <select id="w-cliente" class="form-control-tms" required><option value="">Seleccione un cliente</option></select></div>
+            <div class="col-4 form-group" data-climodo="paso" hidden><label class="form-label" for="w-paso-doc">DNI o RUC *</label>
+              <input type="text" id="w-paso-doc" class="form-control-tms" inputmode="numeric" maxlength="11" required placeholder="8 dígitos (DNI) u 11 (RUC)"></div>
+            <div class="col-5 form-group" data-climodo="paso" hidden><label class="form-label" for="w-paso-nombre">Nombre o razón social *</label>
+              <input type="text" id="w-paso-nombre" class="form-control-tms" maxlength="150" required placeholder="Nombre del cliente"></div>
+            <div class="col-3 form-group" data-climodo="paso" hidden><label class="form-label" for="w-paso-tel">Teléfono</label>
+              <input type="text" id="w-paso-tel" class="form-control-tms" maxlength="20" placeholder="Opcional"></div>
+            <div class="col-12" data-climodo="paso" hidden><small class="muted" id="w-paso-info"></small></div>
             <div class="col-4 form-group"><label class="form-label" for="w-fecha">Fecha del servicio *</label>
               <input type="date" id="w-fecha" class="form-control-tms" required></div>
             <div class="col-4 form-group"><label class="form-label" for="w-hora">Hora de inicio *</label>
@@ -122,7 +136,28 @@ export function crearAsistenteServicio({ getServicios, onGuardado }) {
   const modalidad = () => host.querySelector('input[name="w-modalidad"]:checked').value;
 
   /* ---------- datos derivados ---------- */
-  const clienteSel = () => clientes.find(c => String(c.id) === $('w-cliente').value);
+  const modoCliente = () => host.querySelector('input[name="w-cli-modo"]:checked').value;
+  const docPaso = () => $('w-paso-doc').value.replace(/\s+/g, '');
+  const clienteSel = () => modoCliente() === 'paso'
+    ? { nombre: $('w-paso-nombre').value.trim(), documento: docPaso(), telefono: $('w-paso-tel').value.trim(), paso: true }
+    : clientes.find(c => String(c.id) === $('w-cliente').value);
+  const INFO_PASO = 'No se agrega al directorio de Clientes; si vuelve a contratar, se reconoce por su documento.';
+
+  function aplicarModoCliente() {
+    const modo = modoCliente();
+    host.querySelectorAll('[data-climodo]').forEach(el => { el.hidden = el.dataset.climodo !== modo; });
+  }
+  // Al escribir el documento se reconoce a un cliente ya registrado (de paso o frecuente).
+  function buscarDocPaso() {
+    const doc = docPaso();
+    const ex = doc.length >= 8 ? clientes.find(c => String(c.documento || '').trim() === doc) : null;
+    if (!ex) { $('w-paso-info').textContent = INFO_PASO; return; }
+    $('w-paso-nombre').value = ex.nombre || '';
+    if (!$('w-paso-tel').value) $('w-paso-tel').value = ex.telefono || '';
+    $('w-paso-info').textContent = ex.categoria === 'paso'
+      ? `Cliente de paso ya atendido antes (#${ex.id}): se reutiliza su registro.`
+      : `Este documento pertenece al cliente frecuente «${ex.nombre}»: el servicio se registrará a su nombre.`;
+  }
   const ocupados = () => {
     const [ini, fin] = intervalo($('w-fecha').value, $('w-hora').value, $('w-hora-fin').value);
     if (!ini) return [];
@@ -221,7 +256,8 @@ export function crearAsistenteServicio({ getServicios, onGuardado }) {
     const base = Math.round(precio / 1.18 * 100) / 100;
     const costo = terc ? (parseFloat($('w-costo').value) || 0) : 0;
     return [
-      [1, 'Cliente', [['Cliente', c ? `${c.nombre} (${c.documento || c.tipo_cliente})` : '—'], ['Fecha', fmt.fecha($('w-fecha').value)], ['Horario', `${$('w-hora').value} – ${$('w-hora-fin').value}`]]],
+      [1, 'Cliente', [['Tipo de cliente', modoCliente() === 'paso' ? 'De paso (una sola vez)' : 'Frecuente'],
+        ['Cliente', c ? `${c.nombre || '—'} (${c.documento || c.tipo_cliente})${c.telefono ? ' · ' + c.telefono : ''}` : '—'], ['Fecha', fmt.fecha($('w-fecha').value)], ['Horario', `${$('w-hora').value} – ${$('w-hora-fin').value}`]]],
       [2, 'Modalidad del servicio', [['Servicio', `${$('w-tipo-servicio').value} · carga ${optTxt('w-tipo-carga')}${$('w-peso').value ? ' · ' + fmt.numero($('w-peso').value) + ' kg' : ''}`],
         ['Ruta', `${$('w-origen').value || '—'} → ${$('w-destino').value || '—'}`], ['Precio', `${fmt.moneda(precio)} (base ${fmt.moneda(base)})`],
         ['Comprobante y pago', `${optTxt('w-comprobante')} · ${$('w-forma-pago').value}`], ['Estado inicial', optTxt('w-estado')],
@@ -262,6 +298,7 @@ export function crearAsistenteServicio({ getServicios, onGuardado }) {
     const campos = [...sec.querySelectorAll('input, select')].filter(f => !f.disabled && f.offsetParent !== null);
     const malo = campos.find(f => !f.checkValidity());
     if (malo) { malo.reportValidity(); return false; }
+    if (n === 1 && modoCliente() === 'paso' && !/^(\d{8}|\d{11})$/.test(docPaso())) { $('srvw-error').textContent = 'Ingrese un DNI de 8 dígitos o un RUC de 11 dígitos.'; return false; }
     if (n === 1 && $('w-hora').value === $('w-hora-fin').value) { $('srvw-error').textContent = 'La hora de fin debe ser distinta de la hora de inicio.'; return false; }
     if (n === 2 && $('w-comprobante').value === 'FACTURA' && !/^(10|15|16|17|20)\d{9}$/.test(String(clienteSel()?.documento || ''))) {
       $('srvw-error').textContent = 'Para emitir factura el cliente debe tener RUC. Elija boleta o corrija el cliente.';
@@ -278,6 +315,8 @@ export function crearAsistenteServicio({ getServicios, onGuardado }) {
     if (e.target.closest('[data-cerrar]')) modal.classList.remove('show');
   });
   host.querySelectorAll('input[name="w-modalidad"]').forEach(r => r.addEventListener('change', renderAsignacion));
+  host.querySelectorAll('input[name="w-cli-modo"]').forEach(r => r.addEventListener('change', () => { aplicarModoCliente(); $('srvw-error').textContent = ''; }));
+  $('w-paso-doc').addEventListener('input', buscarDocPaso);
   $('w-vehiculo').addEventListener('change', avisoCapacidad);
   $('w-conductor').addEventListener('change', avisoCapacidad);
   $('w-precio').addEventListener('input', igvPreview);
@@ -287,14 +326,16 @@ export function crearAsistenteServicio({ getServicios, onGuardado }) {
     if (catalogosCargados) return;
     const [c, v, co, p] = await Promise.all([api.get('clientes/index.php'), api.get('vehiculos/index.php'), api.get('conductores/index.php'), api.get('proveedores/index.php')]);
     clientes = c.data || []; vehiculos = v.data || []; conductores = co.data || []; proveedores = p.data || [];
+    // En «Cliente frecuente» solo aparecen los del directorio; los de paso se identifican por documento.
     $('w-cliente').innerHTML = '<option value="">Seleccione un cliente</option>' +
-      [...clientes].sort((a, b) => String(a.nombre).localeCompare(String(b.nombre), 'es')).map(x => `<option value="${esc(x.id)}">${esc(x.nombre)} (${esc(x.documento || x.tipo_cliente)})</option>`).join('');
+      clientes.filter(x => x.categoria !== 'paso').sort((a, b) => String(a.nombre).localeCompare(String(b.nombre), 'es')).map(x => `<option value="${esc(x.id)}">${esc(x.nombre)} (${esc(x.documento || x.tipo_cliente)})</option>`).join('');
     catalogosCargados = true;
   }
 
   function bloquearMontos(bloq, comprobante) {
     bloqueadoPorComprobante = bloq;
-    ['w-cliente', 'w-precio', 'w-comprobante'].forEach(id => { $(id).disabled = bloq; });
+    ['w-cliente', 'w-paso-doc', 'w-paso-nombre', 'w-paso-tel', 'w-precio', 'w-comprobante'].forEach(id => { $(id).disabled = bloq; });
+    host.querySelectorAll('input[name="w-cli-modo"]').forEach(r => { r.disabled = bloq; });
     host.querySelectorAll('input[name="w-modalidad"]').forEach(r => { r.disabled = bloq; });
     $('w-costo').disabled = bloq;
     $('w-nota-precio').textContent = bloq
@@ -314,7 +355,14 @@ export function crearAsistenteServicio({ getServicios, onGuardado }) {
       editId = String(s.id); version = s.version;
       $('srvw-titulo').innerHTML = `<i class="bi bi-pencil-square"></i> Editar servicio #${esc(s.id)}`;
       const set = (k, v) => { $(k).value = v ?? ''; };
-      set('w-cliente', s.cliente_id); set('w-fecha', s.fecha_servicio); set('w-hora', String(s.hora_servicio || '').slice(0, 5));
+      const cli = clientes.find(x => String(x.id) === String(s.cliente_id));
+      if (cli?.categoria === 'paso') {
+        host.querySelector('input[name="w-cli-modo"][value="paso"]').checked = true;
+        set('w-paso-doc', cli.documento); set('w-paso-nombre', cli.nombre); set('w-paso-tel', cli.telefono);
+      } else {
+        set('w-cliente', s.cliente_id);
+      }
+      set('w-fecha', s.fecha_servicio); set('w-hora', String(s.hora_servicio || '').slice(0, 5));
       set('w-hora-fin', String(s.hora_fin_estimada || '').slice(0, 5)); set('w-tipo-servicio', s.tipo_servicio || 'Local');
       set('w-tipo-carga', s.tipo_carga || 'General'); set('w-peso', s.peso_kg); set('w-origen', s.origen); set('w-destino', s.destino);
       set('w-precio', s.precio_cliente); set('w-comprobante', s.tipo_comprobante || 'FACTURA'); set('w-forma-pago', s.forma_pago || 'Contado');
@@ -335,6 +383,8 @@ export function crearAsistenteServicio({ getServicios, onGuardado }) {
       $('w-hora').value = hhmm(ahora);
       $('w-hora-fin').value = hhmm(new Date(ahora.getTime() + 4 * 3600e3));
     }
+    $('w-paso-info').textContent = INFO_PASO;
+    aplicarModoCliente();
     igvPreview();
     irA(1);
     modal.classList.add('show');
@@ -353,7 +403,12 @@ export function crearAsistenteServicio({ getServicios, onGuardado }) {
     const terc = modalidad() === 'tercerizado';
     const payload = {
       id: editId || undefined, version: version ?? undefined,
-      cliente_id: $('w-cliente').value, fecha_servicio: $('w-fecha').value, hora_servicio: $('w-hora').value, hora_fin_estimada: $('w-hora-fin').value,
+      cliente_modo: modoCliente(),
+      cliente_id: modoCliente() === 'paso' ? '' : $('w-cliente').value,
+      cliente_documento: modoCliente() === 'paso' ? docPaso() : '',
+      cliente_nombre: modoCliente() === 'paso' ? $('w-paso-nombre').value : '',
+      cliente_telefono: modoCliente() === 'paso' ? $('w-paso-tel').value : '',
+      fecha_servicio: $('w-fecha').value, hora_servicio: $('w-hora').value, hora_fin_estimada: $('w-hora-fin').value,
       tipo_servicio: $('w-tipo-servicio').value, tipo_carga: $('w-tipo-carga').value, peso_kg: $('w-peso').value,
       origen: $('w-origen').value, destino: $('w-destino').value, precio_cliente: $('w-precio').value,
       tipo_comprobante: $('w-comprobante').value, forma_pago: $('w-forma-pago').value, guia_remitente: $('w-guia-rem').value,
@@ -367,6 +422,7 @@ export function crearAsistenteServicio({ getServicios, onGuardado }) {
     try {
       const res = await api.post(editId ? 'servicios/actualizar.php' : 'servicios/guardar.php', payload);
       modal.classList.remove('show');
+      if (payload.cliente_modo === 'paso') catalogosCargados = false; // el próximo registro reconoce al cliente nuevo
       showToast(res.message || 'Servicio guardado.', res.avisos?.length ? 'warning' : 'success');
       onGuardado?.(res);
     } catch (err) {

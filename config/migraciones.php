@@ -4,7 +4,7 @@
 // o manualmente con: php migrations/migrar.php
 // Fase 1 (base de datos) del plan de corrección de la auditoría.
 
-const VADEXSA_SCHEMA_VERSION = 3;
+const VADEXSA_SCHEMA_VERSION = 4;
 
 function vadexsa_migrar_si_hace_falta(mysqli $conn): void {
     try {
@@ -36,6 +36,11 @@ function vadexsa_migrar_si_hace_falta(mysqli $conn): void {
             }
             mysqli_query($conn, "UPDATE servicios SET estado_servicio = LOWER(TRIM(estado_servicio)) WHERE estado_servicio <> LOWER(TRIM(estado_servicio)) COLLATE utf8mb4_bin");
             db_query($conn, 'INSERT INTO schema_version (version, descripcion) VALUES (3, ?)', 's', ['Estados normalizados a minúsculas']);
+        }
+        if ($version < 4) {
+            // Clientes frecuentes (directorio) y clientes de paso (registrados desde el servicio, una sola vez).
+            mig_columna($conn, 'clientes', 'categoria', "VARCHAR(10) NOT NULL DEFAULT 'frecuente'");
+            db_query($conn, 'INSERT INTO schema_version (version, descripcion) VALUES (4, ?)', 's', ['Categoría de cliente: frecuente o de paso']);
         }
     } finally {
         mysqli_query($conn, 'SELECT RELEASE_LOCK(CONCAT(DATABASE(), ":migracion"))');
@@ -149,6 +154,8 @@ function vadexsa_migracion_1(mysqli $c): void {
 
     /* --- Clientes --- */
     mig_columna($c, 'clientes', 'dias_credito', 'INT NOT NULL DEFAULT 0');
+    // Categoría: 'frecuente' (directorio de Clientes) o 'paso' (atendido una sola vez, registrado desde el servicio).
+    mig_columna($c, 'clientes', 'categoria', "VARCHAR(10) NOT NULL DEFAULT 'frecuente'");
     mig_auditoria_cols($c, 'clientes');
     mysqli_query($c, "UPDATE clientes SET documento = TRIM(documento) WHERE documento <> TRIM(documento)");
     mig_unico($c, 'clientes', 'uq_clientes_documento', 'documento');

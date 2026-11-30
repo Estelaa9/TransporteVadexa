@@ -79,6 +79,7 @@ export async function renderDashboard(container) {
         <div style="flex: 1;">
           <div class="kpi-title">Cuentas por cobrar · vencido</div>
           <div class="kpi-value" id="kpi-gastos-admin">-</div>
+          <a href="#cuentas" id="kpi-cxc-alertas" class="kpi-alerta" hidden></a>
         </div>
       </div>
     </div>
@@ -140,6 +141,11 @@ export async function renderDashboard(container) {
 
         document.getElementById('kpi-gastos-op').textContent = fmt.moneda(d.total_gastos);
         document.getElementById('kpi-gastos-admin').textContent = `${fmt.moneda(d.saldo_por_cobrar)} · vencido ${fmt.moneda(d.saldo_vencido)}`;
+        const venc = Number(d.cxc_documentos_vencidos || 0), prox = Number(d.cxc_proximos || 0);
+        const alertaCxc = document.getElementById('kpi-cxc-alertas');
+        alertaCxc.hidden = !venc && !prox;
+        alertaCxc.className = 'kpi-alerta ' + (venc ? 'vencida' : 'proxima');
+        alertaCxc.textContent = `⚠ ${venc} vencido(s) · ${prox} por vencer en 7 días · ver alertas`;
 
         const tbody = document.getElementById('dash-tabla-servicios');
         if (!d.servicios_recientes || d.servicios_recientes.length === 0) {
