@@ -87,11 +87,27 @@ export async function renderCierre(container) {
   await load();
 }
 
+/** Valida el formulario de usuario con las mismas reglas que el servidor (usuarios/gestionar.php y politica.php). */
+export function validarUsuarioForm(d, editando) {
+  if (!String(d.nombre || '').trim()) return 'El campo nombre es obligatorio.';
+  if (!/^[a-zA-Z0-9_.-]{3,50}$/.test(String(d.usuario || '').trim())) return 'El usuario debe tener de 3 a 50 caracteres: letras, números, punto, guion o guion bajo.';
+  if (!d.rol) return 'Seleccione un rol válido.';
+  if (d.rol === 'cliente' && !d.cliente_id) return 'Un usuario con rol Cliente debe estar vinculado a un cliente registrado.';
+  const p = String(d.password || '');
+  if (editando && p === '') return null;
+  if (p.length < 10) return 'La contraseña debe tener al menos 10 caracteres.';
+  if (p.length > 128) return 'La contraseña no puede superar 128 caracteres.';
+  if (!/[A-Za-zÁÉÍÓÚáéíóúÑñ]/.test(p) || !/\d/.test(p)) return 'La contraseña debe combinar letras y números.';
+  if (d.usuario && p.toLowerCase().includes(String(d.usuario).trim().toLowerCase())) return 'La contraseña no debe contener el nombre de usuario.';
+  return null;
+}
+
 // Usuarios y roles (Mejora 1): usuario → rol → permisos (módulo × acción). El servidor valida cada operación.
 export async function renderUsuarios(container) {
   let users = [], roles = [], clientes = [], catalogo = {}, acciones = {}, rolSel = null;
   const puedeCrear = auth.can('usuarios', 'crear');
   const puedeEditar = auth.can('usuarios', 'editar');
+  const puedeEliminar = auth.can('usuarios', 'anular');
   container.innerHTML = `
     <div class="page-title-box"><div class="page-title-main">Usuarios y roles
       <span class="page-title-sub">Cada usuario tiene un rol; cada rol define qué puede hacer en cada módulo</span></div></div>
@@ -102,15 +118,16 @@ export async function renderUsuarios(container) {
     <section id="tab-us">
       ${puedeCrear || puedeEditar ? `<section class="users-admin-card">
         <h3 id="us-form-title">Crear usuario</h3>
-        <form id="us-form" class="gestion-grid">
+        <form id="us-form" class="gestion-grid" autocomplete="off" novalidate>
           <input type="hidden" name="id">
           ${input('nombre', 'Nombre', 'text', 'required maxlength="100"')}
-          ${input('usuario', 'Usuario', 'text', 'required pattern="[a-zA-Z0-9_.\\-]{3,50}" autocomplete="off"')}
-          ${input('password', 'Contraseña inicial', 'password', 'required minlength="10" autocomplete="new-password"')}
+          ${input('usuario', 'Usuario', 'text', 'required pattern="[a-zA-Z0-9_.\\-]{3,50}" autocomplete="off" autocapitalize="none" spellcheck="false" readonly data-noautofill')}
+          <label class="form-group"><span id="us-pass-label">Contraseña inicial</span><input class="form-control-tms" name="password" type="password" required minlength="10" maxlength="128" autocomplete="new-password" readonly data-noautofill></label>
           <label>Rol<select name="rol" class="form-control-tms" required></select></label>
           <label id="us-cliente-wrap" hidden>Cliente vinculado<select name="cliente_id" class="form-control-tms"><option value="">Seleccione</option></select></label>
           <label>Estado<select name="estado" class="form-control-tms"><option value="activo">Activo</option><option value="inactivo">Inactivo</option></select></label>
-          <label><input type="checkbox" name="desbloquear" value="1"> Desbloquear cuenta</label>
+          <label id="us-forzar-wrap" hidden><input type="checkbox" name="debe_cambiar_password" value="1" checked> Exigir cambio de contraseña en el próximo ingreso</label>
+          <label id="us-desbloq-wrap" hidden><input type="checkbox" name="desbloquear" value="1"> Desbloquear cuenta</label>
           <div class="users-admin-actions">${button('Guardar usuario', 'us-save', 'submit')}${button('Nuevo / limpiar', 'us-clear')}</div>
         </form>
         <p class="muted">Las cuentas nuevas deben cambiar su contraseña en el primer ingreso. Mínimo 10 caracteres con letras y números.</p>
@@ -155,13 +172,15 @@ export async function renderUsuarios(container) {
       <td>${esc(u.nombre)}</td><td>${esc(u.usuario)}</td><td>${esc(rolNombre(u.rol))}</td><td>${esc(u.cliente || '')}</td>
       <td>${esc(u.estado)}${Number(u.bloqueado) ? ' · <strong>bloqueada</strong>' : ''}${Number(u.debe_cambiar_password) ? '<br><small>debe cambiar contraseña</small>' : ''}</td>
       <td>${esc(u.ultimo_acceso || '—')}</td>
-      <td>${puedeEditar ? `<button class="btn-tms btn-tms-default" type="button" data-edit-user="${esc(u.id)}">Editar</button>` : ''}</td></tr>`).join('')
+      <td>${puedeEditar ? `<button class="btn-tms btn-tms-default" type="button" data-edit-user="${esc(u.id)}">Editar</button>` : ''}
+        ${puedeEliminar && String(u.id) !== String(auth.getUser()?.id) ? ` <button class="btn-tms btn-tms-danger" type="button" data-del-user="${esc(u.id)}">Eliminar</button>` : ''}</td></tr>`).join('')
       || '<tr><td colspan="7">No hay cuentas registradas.</td></tr>';
   }
   function renderRoles() {
     $('#ro-body').innerHTML = roles.map(r => `<tr><td><strong>${esc(r.nombre)}</strong><br><small>${esc(r.codigo)}</small></td><td>${esc(r.descripcion)}</td>
       <td>${esc(r.usuarios ?? '')}</td><td>${Number(r.activo) ? 'Activo' : 'Inactivo'}</td>
-      <td><button class="btn-tms btn-tms-default" type="button" data-rol="${esc(r.id)}">${puedeEditar ? 'Ver / editar' : 'Ver'} permisos</button></td></tr>`).join('');
+      <td><button class="btn-tms btn-tms-default" type="button" data-rol="${esc(r.id)}">${puedeEditar ? 'Ver / editar' : 'Ver'} permisos</button>
+        ${puedeEliminar && !Number(r.es_sistema) ? ` <button class="btn-tms btn-tms-danger" type="button" data-del-rol="${esc(r.id)}" ${Number(r.usuarios) ? 'disabled title="Tiene usuarios asignados"' : ''}>Eliminar</button>` : ''}</td></tr>`).join('');
   }
   function abrirRol(r) {
     rolSel = r;
@@ -191,7 +210,7 @@ export async function renderUsuarios(container) {
     const [u, r] = await Promise.all([api.get('usuarios/index.php'), api.get('usuarios/roles.php')]);
     users = u.data; clientes = u.clientes; roles = r.roles; catalogo = r.modulos; acciones = r.acciones;
     if (form) {
-      form.elements.rol.innerHTML = roles.filter(x => Number(x.activo)).map(x => `<option value="${esc(x.codigo)}">${esc(x.nombre)}</option>`).join('');
+      setRolOptions();
       form.elements.cliente_id.innerHTML = '<option value="">Seleccione</option>' + clientes.map(c => `<option value="${esc(c.id)}">${esc(c.nombre)} · ${esc(c.documento)}</option>`).join('');
     }
     renderUsers();
@@ -199,12 +218,25 @@ export async function renderUsuarios(container) {
     if (rolSel?.id) abrirRol(roles.find(x => String(x.id) === String(rolSel.id)) || null);
   }
 
+  function setRolOptions(actual = '') {
+    form.elements.rol.innerHTML = roles.filter(x => Number(x.activo) || x.codigo === actual)
+      .map(x => `<option value="${esc(x.codigo)}">${esc(x.nombre)}${Number(x.activo) ? '' : ' (inactivo)'}</option>`).join('');
+  }
+  // El navegador no rellena campos de solo lectura: se habilitan al enfocarlos.
+  form?.querySelectorAll('[data-noautofill]').forEach(el => el.addEventListener('focus', () => el.removeAttribute('readonly'), { once: false }));
   function resetForm() {
     if (!form) return;
     form.reset();
+    setRolOptions();
     form.elements.id.value = '';
+    form.elements.usuario.value = '';
+    form.elements.password.value = '';
+    form.querySelectorAll('[data-noautofill]').forEach(el => el.setAttribute('readonly', ''));
     form.elements.password.required = true;
     form.elements.password.placeholder = '';
+    $('#us-pass-label').textContent = 'Contraseña inicial';
+    $('#us-forzar-wrap').hidden = true;
+    $('#us-desbloq-wrap').hidden = true;
     $('#us-cliente-wrap').hidden = true;
     $('#us-form-title').textContent = 'Crear usuario';
     $('#us-error').textContent = '';
@@ -217,27 +249,62 @@ export async function renderUsuarios(container) {
       $('#us-save').disabled = true;
       $('#us-error').textContent = '';
       try {
-        await api.post('usuarios/gestionar.php', Object.fromEntries(new FormData(form)));
+        const datos = Object.fromEntries(new FormData(form));
+        const error = validarUsuarioForm(datos, !!datos.id);
+        if (error) throw new Error(error);
+        if (datos.id) datos.debe_cambiar_password = form.elements.debe_cambiar_password.checked ? 1 : 0;
+        if (datos.rol !== 'cliente') datos.cliente_id = '';
+        await api.post('usuarios/gestionar.php', datos);
         showToast('Usuario guardado.');
         resetForm();
         await load();
-      } catch (err) { $('#us-error').textContent = err.message; } finally { $('#us-save').disabled = false; }
+      } catch (err) { $('#us-error').textContent = err.message; showToast(err.message, 'error'); } finally { $('#us-save').disabled = false; }
     };
   }
   $('#us-body').onclick = e => {
+    const del = e.target.closest('[data-del-user]');
+    if (del) return eliminarUsuario(users.find(x => String(x.id) === del.dataset.delUser));
     const b = e.target.closest('[data-edit-user]');
     if (!b || !form) return;
     const u = users.find(x => String(x.id) === b.dataset.editUser);
     resetForm();
+    setRolOptions(u.rol);
     ['id', 'nombre', 'usuario', 'rol', 'estado'].forEach(k => { form.elements[k].value = u[k] ?? ''; });
     form.elements.cliente_id.value = u.cliente_id || '';
     $('#us-cliente-wrap').hidden = u.rol !== 'cliente';
     form.elements.password.required = false;
     form.elements.password.placeholder = 'Dejar vacío para no cambiarla';
+    form.elements.password.value = '';
+    $('#us-pass-label').textContent = 'Nueva contraseña (opcional)';
+    $('#us-forzar-wrap').hidden = String(u.id) === String(auth.getUser()?.id);
+    $('#us-desbloq-wrap').hidden = !Number(u.bloqueado);
     $('#us-form-title').textContent = `Editar usuario: ${u.nombre}`;
     form.scrollIntoView({ behavior: 'smooth' });
   };
-  $('#ro-body').onclick = e => { const b = e.target.closest('[data-rol]'); if (b) abrirRol(roles.find(r => String(r.id) === b.dataset.rol)); };
+  async function eliminarUsuario(u) {
+    if (!u || !confirm(`¿Eliminar la cuenta «${u.usuario}» (${u.nombre})? Esta acción no se puede deshacer. Si solo quiere quitarle el acceso, edítela y márquela como Inactiva.`)) return;
+    try {
+      await api.post('usuarios/eliminar.php', { id: u.id });
+      showToast('Usuario eliminado.');
+      if (form && form.elements.id.value === String(u.id)) resetForm();
+      await load();
+    } catch (err) { showToast(err.message, 'error'); }
+  }
+  $('#ro-body').onclick = async e => {
+    const del = e.target.closest('[data-del-rol]');
+    if (del) {
+      const r = roles.find(x => String(x.id) === del.dataset.delRol);
+      if (!r || !confirm(`¿Eliminar el rol «${r.nombre}» y su matriz de permisos?`)) return;
+      try {
+        await api.post('usuarios/rol_eliminar.php', { id: r.id });
+        showToast('Rol eliminado.');
+        if (String(rolSel?.id) === String(r.id)) { rolSel = null; $('#ro-form').hidden = true; }
+        await load();
+      } catch (err) { showToast(err.message, 'error'); }
+      return;
+    }
+    const b = e.target.closest('[data-rol]'); if (b) abrirRol(roles.find(r => String(r.id) === b.dataset.rol));
+  };
   $('#ro-new')?.addEventListener('click', () => abrirRol(null));
   $('#ro-form').onsubmit = async e => {
     e.preventDefault();
@@ -250,7 +317,7 @@ export async function renderUsuarios(container) {
       showToast('Rol guardado. Los cambios se aplican en la siguiente petición de cada usuario.');
       rolSel = { id: res.id };
       await load();
-    } catch (err) { $('#ro-error').textContent = err.message; }
+    } catch (err) { $('#ro-error').textContent = err.message; showToast(err.message, 'error'); }
   };
   await load();
 }

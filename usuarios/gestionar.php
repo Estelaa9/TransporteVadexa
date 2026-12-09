@@ -13,8 +13,10 @@ try {
     $usuario = trim((string)($data['usuario'] ?? ''));
     if (!preg_match('/^[a-zA-Z0-9_.-]{3,50}$/', $usuario)) throw new InvalidArgumentException('El usuario debe tener de 3 a 50 caracteres: letras, números, punto, guion o guion bajo.');
     $rol = (string)($data['rol'] ?? '');
-    $rolRow = db_one($conn, 'SELECT codigo FROM roles WHERE codigo = ? AND activo = 1', 's', [$rol]);
-    if (!$rolRow) throw new InvalidArgumentException('Seleccione un rol válido.');
+    // Un rol inactivo no se puede asignar, pero un usuario que ya lo tiene puede seguir editándose sin cambiarlo.
+    $rolActual = $id ? db_value($conn, 'SELECT rol FROM usuarios WHERE id = ?', 'i', [$id]) : null;
+    $rolRow = db_one($conn, 'SELECT codigo, activo FROM roles WHERE codigo = ?', 's', [$rol]);
+    if (!$rolRow || (!(int)$rolRow['activo'] && $rol !== $rolActual)) throw new InvalidArgumentException('Seleccione un rol válido.');
     $estado = validar_opcion($data['estado'] ?? 'activo', ['activo', 'inactivo'], 'estado');
     $clienteId = (int)($data['cliente_id'] ?? 0) ?: null;
     if ($rol === 'cliente') {
@@ -29,7 +31,8 @@ try {
         $err = politica_password_error($password, $usuario);
         if ($err) throw new InvalidArgumentException($err);
     }
-    $forzarCambio = !empty($data['debe_cambiar_password']) ? 1 : 0;
+    // Al restablecer la contraseña de otra persona se exige cambiarla en el siguiente ingreso, salvo que se indique lo contrario.
+    $forzarCambio = array_key_exists('debe_cambiar_password', $data) ? (!empty($data['debe_cambiar_password']) ? 1 : 0) : 1;
     $desbloquear = !empty($data['desbloquear']);
 
     mysqli_begin_transaction($conn);
@@ -47,7 +50,7 @@ try {
             if ($admins === 0) throw new InvalidArgumentException('Debe quedar al menos un administrador activo.');
         }
         db_query($conn, 'UPDATE usuarios SET nombre = ?, usuario = ?, rol = ?, estado = ?, cliente_id = ? WHERE id = ?', 'ssssii', [$nombre, $usuario, $rol, $estado, $clienteId, $id]);
-        if ($password !== '') db_query($conn, 'UPDATE usuarios SET password = ?, debe_cambiar_password = ? WHERE id = ?', 'sii', [password_hash($password, PASSWORD_DEFAULT), $forzarCambio, $id]);
+        if ($password !== '') db_query($conn, 'UPDATE usuarios SET password = ?, debe_cambiar_password = ? WHERE id = ?', 'sii', [password_hash($password, PASSWORD_DEFAULT), (int)$antes['id'] === (int)$_SESSION['user_id'] ? 0 : $forzarCambio, $id]);
         if ($desbloquear) db_query($conn, 'UPDATE usuarios SET intentos_fallidos = 0, bloqueado_hasta = NULL WHERE id = ?', 'i', [$id]);
         $despues = ['nombre' => $nombre, 'usuario' => $usuario, 'rol' => $rol, 'estado' => $estado, 'cliente_id' => $clienteId, 'password_cambiada' => $password !== ''];
         auditar('editar', 'usuarios', $id, $antes, $despues);

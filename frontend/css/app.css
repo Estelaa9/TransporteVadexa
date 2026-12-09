@@ -723,6 +723,19 @@ body {
   background: var(--primary-hover);
 }
 
+.btn-tms-danger {
+  background: #ffffff;
+  border-color: var(--danger);
+  color: var(--danger);
+}
+.btn-tms-danger:hover:not(:disabled) {
+  background: var(--danger-light);
+}
+.btn-tms-danger:disabled {
+  opacity: .5;
+  cursor: not-allowed;
+}
+
 /* Botón verde idéntico al de la imagen */
 .btn-tms-success-pill {
   background: #22c55e;

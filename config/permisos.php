@@ -30,7 +30,7 @@ function rbac_modulos(): array {
         'reportes' => ['nombre' => 'Reportes', 'descripcion' => 'Reportes de servicios, facturación, margen y clientes.', 'acciones' => ['ver', 'exportar']],
         'analisis' => ['nombre' => 'Análisis integral', 'descripcion' => 'Indicadores comparados, diagnóstico y recomendaciones.', 'acciones' => ['ver', 'editar', 'exportar']],
         'auditoria' => ['nombre' => 'Auditoría', 'descripcion' => 'Registro de quién hizo cada cambio.', 'acciones' => ['ver', 'exportar']],
-        'usuarios' => ['nombre' => 'Usuarios y roles', 'descripcion' => 'Cuentas, roles y matriz de permisos.', 'acciones' => ['ver', 'crear', 'editar']],
+        'usuarios' => ['nombre' => 'Usuarios y roles', 'descripcion' => 'Cuentas, roles y matriz de permisos. «Anular» permite eliminar cuentas y roles.', 'acciones' => ['ver', 'crear', 'editar', 'anular']],
         'portal' => ['nombre' => 'Portal del cliente', 'descripcion' => 'Servicios, comprobantes y saldo del propio cliente.', 'acciones' => ['ver']],
     ];
 }
@@ -84,6 +84,8 @@ function rbac_endpoints(): array {
         'usuarios/guardar.php' => [['usuarios', 'crear'], ['usuarios', 'editar']],
         'usuarios/roles.php' => ['GET' => [['usuarios', 'ver']], 'POST' => [['usuarios', 'editar']]],
         'usuarios/permisos.php' => [['usuarios', 'editar']],
+        'usuarios/eliminar.php' => [['usuarios', 'anular']],
+        'usuarios/rol_eliminar.php' => [['usuarios', 'anular']],
         'usuarios/mi_password.php' => 'autenticado',
 
         'servicios/index.php' => [['servicios', 'ver'], ['operacion', 'ver'], ['facturas', 'crear']],
