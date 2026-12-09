@@ -25,5 +25,7 @@ json_response(['success' => true, 'data' => $f + [
     'cobrado_mes' => cxc_cobrado($conn, $desde, $hasta),
     'saldo_por_cobrar' => $cxc['saldo'],
     'saldo_vencido' => $cxc['vencido'],
+    'cxc_documentos_vencidos' => $cxc['documentos_vencidos'],
+    'cxc_proximos' => $cxc['proximos'],
     'servicios_recientes' => $recientes,
 ]]);

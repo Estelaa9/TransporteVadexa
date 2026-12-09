@@ -23,6 +23,11 @@ export async function renderClientes(container) {
         <button id="btn-cli-excel" class="btn-tms btn-tms-default" style="border: 2px solid #e2e8f0; padding: 8px 14px; font-weight: 600;">
           <i class="bi bi-file-earmark-excel"></i> Excel
         </button>
+        <select id="cli-filtro-categoria" title="Categoría de cliente" style="border: 2px solid #e2e8f0; padding: 8px 12px; border-radius: 6px; width: 170px; font-weight: 600; font-size: 13px;">
+          <option value="frecuente">Frecuentes / prioritarios</option>
+          <option value="paso">De paso (una vez)</option>
+          <option value="">Todas las categorías</option>
+        </select>
         <select id="cli-filtro-tipo" style="border: 2px solid #e2e8f0; padding: 8px 12px; border-radius: 6px; width: 150px; font-weight: 600; font-size: 13px;">
           <option value="">Todos los tipos</option>
           <option value="Empresa">Empresa / RUC</option>
@@ -104,6 +109,14 @@ export async function renderClientes(container) {
                   <option value="30">30 días</option><option value="45">45 días</option><option value="60">60 días</option>
                 </select>
                 <small class="muted">Empresa: RUC de 11 dígitos válido. Persona: DNI de 8 dígitos.</small>
+              </div>
+
+              <div class="col-6 form-group">
+                <label class="form-label" style="font-size: 12px; font-weight: 600;">Categoría *</label>
+                <select id="cli-categoria" class="form-control-tms" style="border: 2px solid #e2e8f0; padding: 10px 14px;">
+                  <option value="frecuente">Frecuente / prioritario</option>
+                  <option value="paso">De paso (una sola vez)</option>
+                </select>
               </div>
 
               <div class="col-6 form-group">
@@ -205,6 +218,7 @@ export async function renderClientes(container) {
   const tbody = document.getElementById('tbody-clientes');
   const searchInput = document.getElementById('search-clientes');
   const filtroTipo = document.getElementById('cli-filtro-tipo');
+  const filtroCategoria = document.getElementById('cli-filtro-categoria');
   const modalCli = document.getElementById('modal-cliente');
   const modalHist = document.getElementById('modal-historial-cliente');
   const formCli = document.getElementById('form-cliente');
@@ -213,7 +227,7 @@ export async function renderClientes(container) {
     tbody.innerHTML = `<tr><td colspan="8" style="text-align: center; padding: 25px; color: #94a3b8;">Cargando clientes...</td></tr>`;
     try {
       const tipo = filtroTipo.value;
-      const res = await api.get('clientes/index.php', { tipo });
+      const res = await api.get('clientes/index.php', { tipo, categoria: filtroCategoria.value });
       if (res.success) {
         clientesList = res.data || [];
         renderTable();
@@ -241,7 +255,7 @@ export async function renderClientes(container) {
     tbody.innerHTML = filtered.map(c => `
       <tr>
         <td><strong>#${esc(c.id)}</strong></td>
-        <td><strong style="color: #0f172a;">${esc(c.nombre)}</strong></td>
+        <td><strong style="color: #0f172a;">${esc(c.nombre)}</strong>${c.categoria === 'paso' ? ' <span class="badge-status" style="background:#fff7ed; color:#c2410c; border:1px solid #fdba74;">De paso</span>' : ''}</td>
         <td><span class="badge-status" style="background: ${c.tipo_cliente === 'Empresa' ? '#eff6ff' : '#f8fafc'}; color: ${c.tipo_cliente === 'Empresa' ? '#1d4ed8' : '#334155'}; border: 1px solid #cbd5e1;">${esc(c.tipo_cliente || 'Empresa')}</span></td>
         <td><code>${esc(c.documento || '-')}</code></td>
         <td>${esc(c.telefono || '-')}</td>
@@ -251,6 +265,9 @@ export async function renderClientes(container) {
           <button class="btn-pill-action" data-action="historial" data-id="${esc(c.id)}" data-nombre="${encodeURIComponent(c.nombre)}" title="Ver Historial de Viajes" style="background:#0284c7;">
             <i class="bi bi-clock-history"></i> Viajes
           </button>
+          ${c.categoria === 'paso' ? `<button class="btn-pill-action" data-action="frecuente" data-id="${esc(c.id)}" title="Pasar a cliente frecuente" style="background:#16a34a;">
+            <i class="bi bi-star-fill"></i>
+          </button>` : ''}
           <button class="btn-pill-action btn-pill-edit" data-action="edit" data-id="${esc(c.id)}" title="Editar">
             <i class="bi bi-pencil"></i>
           </button>
@@ -274,6 +291,15 @@ export async function renderClientes(container) {
     if (action === 'historial') {
       const nombre = decodeURIComponent(btn.dataset.nombre || 'Cliente');
       openHistorialModal(id, nombre);
+    } else if (action === 'frecuente') {
+      if (!confirm('¿Pasar este cliente de paso al directorio de clientes frecuentes?')) return;
+      try {
+        const c = (await api.get('clientes/index.php', { action: 'get', id })).data;
+        const res = await api.post('clientes/actualizar.php', { ...c, categoria: 'frecuente' });
+        if (res.success) { showToast('Cliente agregado a los frecuentes', 'success'); loadClientes(); }
+      } catch (err) {
+        showToast(err.message || 'No se pudo actualizar el cliente', 'error');
+      }
     } else if (action === 'edit') {
       openEditModal(id);
     } else if (action === 'delete') {
@@ -341,6 +367,7 @@ export async function renderClientes(container) {
         document.getElementById('cli-email').value = c.email || '';
         document.getElementById('cli-direccion').value = c.direccion || '';
         document.getElementById('cli-dias-credito').value = String(c.dias_credito ?? 0);
+        document.getElementById('cli-categoria').value = c.categoria === 'paso' ? 'paso' : 'frecuente';
         modalCli.classList.add('show');
       }
     } catch (err) {
@@ -369,6 +396,7 @@ export async function renderClientes(container) {
       email: document.getElementById('cli-email').value,
       direccion: document.getElementById('cli-direccion').value,
       dias_credito: document.getElementById('cli-dias-credito').value,
+      categoria: document.getElementById('cli-categoria').value,
     };
 
     const btn = document.getElementById('btn-guardar-cliente');
@@ -404,6 +432,7 @@ export async function renderClientes(container) {
   document.getElementById('btn-close-modal-historial').addEventListener('click', () => modalHist.classList.remove('show'));
   document.getElementById('btn-cerrar-historial').addEventListener('click', () => modalHist.classList.remove('show'));
   filtroTipo.addEventListener('change', loadClientes);
+  filtroCategoria.addEventListener('change', loadClientes);
   searchInput.addEventListener('input', renderTable);
   document.getElementById('btn-cli-excel').addEventListener('click', () => {
     exportTableToExcel('tabla-clientes', 'clientes_vadexsa.csv');

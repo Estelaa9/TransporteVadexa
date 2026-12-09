@@ -77,6 +77,9 @@ mysqli_report(MYSQLI_REPORT_ERROR | MYSQLI_REPORT_STRICT);
 try {
     $conn = mysqli_connect($VADEXSA_CONFIG['db_host'], $VADEXSA_CONFIG['db_user'], $VADEXSA_CONFIG['db_pass'], $VADEXSA_CONFIG['db_name']);
     mysqli_set_charset($conn, 'utf8mb4');
+    // Misma zona que PHP (America/Lima, UTC-5 sin horario de verano): CURDATE()/NOW() de MySQL deben
+    // coincidir con date() aunque el servidor de base de datos esté en otra zona (vencimientos, alertas, bloqueos).
+    mysqli_query($conn, "SET time_zone = '-05:00'");
 } catch (Throwable $e) {
     error_log('Conexión MySQL: ' . $e->getMessage());
     if (PHP_SAPI === 'cli') { fwrite(STDERR, 'No se pudo conectar a MySQL: ' . $e->getMessage() . PHP_EOL); exit(1); }

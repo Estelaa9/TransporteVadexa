@@ -6,6 +6,13 @@ require_once __DIR__ . '/lib.php';
 require_auth();
 require_method('GET');
 
+// ?resumen=1: solo los contadores de cartera, para el aviso del menú (consulta ligera).
+if (!empty($_GET['resumen'])) {
+    $r = cxc_resumen($conn);
+    json_response(['success' => true, 'resumen' => ['documentos_vencidos' => $r['documentos_vencidos'], 'proximos' => $r['proximos'],
+        'vencido' => $r['vencido'], 'saldo' => $r['saldo']]]);
+}
+
 $hasta = (string)($_GET['hasta'] ?? date('Y-m-d'));
 $desde = (string)($_GET['desde'] ?? date('Y-m-d', strtotime('-89 days')));
 if (!validar_fecha($desde) || !validar_fecha($hasta) || $desde > $hasta) json_response(['success' => false, 'error' => 'Rango de fechas no válido.'], 422);

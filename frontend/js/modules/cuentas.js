@@ -7,6 +7,27 @@ const SITUACION = { por_vencer: 'Por vencer', proxima: 'Próxima a vencer', venc
 const PAGO = { pendiente: 'Pendiente', parcial: 'Pagada parcialmente', pagada: 'Pagada' };
 const badge = (c, t) => `<span class="facturas-status fac-${esc(c)}">${esc(t)}</span>`;
 
+/** Aviso en el menú lateral: comprobantes vencidos (rojo) o próximos a vencer en 7 días (ámbar). */
+export function pintarAvisoCobranza(r) {
+  const link = document.querySelector('.sidebar-nav a[href="#cuentas"]');
+  if (!link) return;
+  let el = link.querySelector('.nav-alerta');
+  const vencidos = Number(r?.documentos_vencidos || 0), proximos = Number(r?.proximos || 0);
+  if (!vencidos && !proximos) { el?.remove(); link.removeAttribute('title'); return; }
+  if (!el) { el = document.createElement('span'); link.appendChild(el); }
+  el.className = 'nav-alerta ' + (vencidos ? 'vencida' : 'proxima');
+  el.textContent = String(vencidos || proximos);
+  link.title = `${vencidos} comprobante(s) vencido(s) · ${proximos} por vencer en 7 días`;
+}
+
+let ultimoAviso = 0;
+/** Consulta los contadores de cartera como máximo una vez por minuto (o siempre con forzar). */
+export async function refrescarAvisoCobranza(forzar = false) {
+  if (!auth.can('cuentas', 'ver') || (!forzar && Date.now() - ultimoAviso < 60000)) return;
+  ultimoAviso = Date.now();
+  try { pintarAvisoCobranza((await api.get('facturas/cuentas.php', { resumen: 1 })).resumen); } catch { /* el aviso es auxiliar */ }
+}
+
 export async function renderCuentas(container) {
   let data = { data: [], por_cliente: [], alertas: [], pagos: [], resumen: {} };
   let selected = null;
@@ -83,7 +104,10 @@ export async function renderCuentas(container) {
     const max = Math.max(1, ...Object.values(ag).map(Number));
     $('#cc-aging').innerHTML = Object.entries(etiquetas).map(([k, l]) =>
       `<div><span>${l}</span><meter min="0" max="${max}" value="${Number(ag[k] || 0)}" class="${k === 'por_vencer' ? 'ingreso' : 'gasto'}"></meter><strong>${fmt.moneda(ag[k])}</strong></div>`).join('');
-    $('#cc-alertas').innerHTML = data.alertas.slice(0, 12).map(a => `<li>${badge('prio-' + a.prioridad, a.prioridad)} ${esc(a.texto)}</li>`).join('') || '<li>Sin alertas de cobranza.</li>';
+    const resto = data.alertas.length - 12;
+    $('#cc-alertas').innerHTML = (data.alertas.slice(0, 12).map(a => `<li>${badge('prio-' + a.prioridad, a.prioridad)} ${esc(a.texto)}</li>`).join('')
+      + (resto > 0 ? `<li><button type="button" class="btn-tms btn-tms-default" data-ver-alertas>y ${resto} alerta(s) más · ver vencidas</button></li>` : ''))
+      || '<li>Sin alertas de cobranza.</li>';
 
     $('#cc-body').innerHTML = filtrados().map(d => `<tr>
       <td><strong>${esc(d.numero_completo)}</strong><br><small>${esc(d.tipo)}</small></td><td>${esc(d.cliente)}<br><small>${esc(d.documento)}</small></td>
@@ -105,12 +129,20 @@ export async function renderCuentas(container) {
       data = await api.get('facturas/cuentas.php', Object.fromEntries(new FormData($('#cc-periodo'))));
       form.elements.medio.innerHTML = (data.medios_pago || []).map(m => `<option value="${esc(m)}">${esc(m)}</option>`).join('');
       render();
+      pintarAvisoCobranza(data.resumen);
     } catch (e) { showToast(e.message, 'error'); }
   }
 
   $('#cc-periodo').onsubmit = e => { e.preventDefault(); load(); };
   $('#cc-search').oninput = render;
   $('#cc-status').onchange = render;
+  $('#cc-alertas').onclick = e => {
+    if (!e.target.closest('[data-ver-alertas]')) return;
+    $('#cc-status').value = 'vencida';
+    container.querySelector('[data-tab="docs"]').click();
+    render();
+    $('#tab-docs').scrollIntoView({ behavior: 'smooth' });
+  };
   $('#cc-body').onclick = e => {
     const b = e.target.closest('[data-pagar]');
     if (!b) return;

@@ -11,7 +11,7 @@ import { renderProveedores } from './modules/proveedores.js';
 import { renderGastos } from './modules/gastos.js';
 import { renderReportes } from './modules/reportes.js';
 import { renderFacturas } from './modules/facturas.js';
-import { renderCuentas } from './modules/cuentas.js';
+import { renderCuentas, refrescarAvisoCobranza } from './modules/cuentas.js';
 import { renderOperacion, renderCierre, renderUsuarios } from './modules/gestion.js';
 import { renderAnalisis } from './modules/analisis.js';
 import { renderAuditoria } from './modules/auditoria.js';
@@ -90,6 +90,7 @@ export async function initRouter() {
       auth.showShell(user.rol !== 'cliente');
       if (user.debe_cambiar_password && hash !== '#mi-cuenta') { window.location.hash = '#mi-cuenta'; return; }
       if (hash === '#login' || hash === '#' || hash === '') { window.location.hash = auth.homeRoute(); return; }
+      if (!user.debe_cambiar_password && hash !== '#cuentas') refrescarAvisoCobranza();
     }
 
     document.querySelectorAll('.nav-item, .nav-subitem').forEach(el => {
