@@ -50,6 +50,8 @@ try {
             if ($admins === 0) throw new InvalidArgumentException('Debe quedar al menos un administrador activo.');
         }
         db_query($conn, 'UPDATE usuarios SET nombre = ?, usuario = ?, rol = ?, estado = ?, cliente_id = ? WHERE id = ?', 'ssssii', [$nombre, $usuario, $rol, $estado, $clienteId, $id]);
+        // Los permisos personalizados se definieron sobre el rol anterior: al cambiar de rol se descartan.
+        if ($rol !== $antes['rol']) db_query($conn, 'DELETE FROM usuario_permisos WHERE usuario_id = ?', 'i', [$id]);
         if ($password !== '') db_query($conn, 'UPDATE usuarios SET password = ?, debe_cambiar_password = ? WHERE id = ?', 'sii', [password_hash($password, PASSWORD_DEFAULT), (int)$antes['id'] === (int)$_SESSION['user_id'] ? 0 : $forzarCambio, $id]);
         if ($desbloquear) db_query($conn, 'UPDATE usuarios SET intentos_fallidos = 0, bloqueado_hasta = NULL WHERE id = ?', 'i', [$id]);
         $despues = ['nombre' => $nombre, 'usuario' => $usuario, 'rol' => $rol, 'estado' => $estado, 'cliente_id' => $clienteId, 'password_cambiada' => $password !== ''];

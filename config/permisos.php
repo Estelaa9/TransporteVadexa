@@ -85,6 +85,7 @@ function rbac_endpoints(): array {
         'usuarios/roles.php' => ['GET' => [['usuarios', 'ver']], 'POST' => [['usuarios', 'editar']]],
         'usuarios/permisos.php' => [['usuarios', 'editar']],
         'usuarios/eliminar.php' => [['usuarios', 'anular']],
+        'usuarios/permisos_usuario.php' => ['GET' => [['usuarios', 'ver']], 'POST' => [['usuarios', 'editar']]],
         'usuarios/rol_eliminar.php' => [['usuarios', 'anular']],
         'usuarios/mi_password.php' => 'autenticado',
 
@@ -152,15 +153,33 @@ function rbac_endpoints(): array {
     ];
 }
 
-/** Carga los permisos efectivos del rol como ['modulo' => ['ver' => true, ...]]. */
-function rbac_cargar_permisos(mysqli $conn, string $rol): array {
-    $stmt = db_query($conn, 'SELECT p.modulo, p.accion FROM rol_permisos p JOIN roles r ON r.id = p.rol_id WHERE r.codigo = ? AND r.activo = 1', 's', [$rol]);
-    $res = mysqli_stmt_get_result($stmt);
+/**
+ * Carga los permisos efectivos como ['modulo' => ['ver' => true, ...]]: los del rol (si está activo)
+ * más los ajustes propios del usuario (usuario_permisos), que agregan o quitan acciones sin tocar el rol.
+ */
+function rbac_cargar_permisos(mysqli $conn, string $rol, ?int $usuarioId = null): array {
     $permisos = [];
-    while ($row = mysqli_fetch_assoc($res)) {
+    foreach (db_all($conn, 'SELECT p.modulo, p.accion FROM rol_permisos p JOIN roles r ON r.id = p.rol_id WHERE r.codigo = ? AND r.activo = 1', 's', [$rol]) as $row) {
         $permisos[$row['modulo']][$row['accion']] = true;
     }
+    // Un rol inactivo no da acceso, ni siquiera con ajustes; el rol Cliente solo usa el portal.
+    if ($permisos && $usuarioId && $rol !== 'cliente') {
+        foreach (rbac_ajustes_usuario($conn, $usuarioId) as $a) {
+            if ($a['tipo'] === 'agregar') $permisos[$a['modulo']][$a['accion']] = true;
+            else unset($permisos[$a['modulo']][$a['accion']]);
+        }
+        $permisos = array_filter($permisos);
+    }
     return $permisos;
+}
+
+/** Ajustes de permisos propios del usuario. Vacío si la tabla aún no existe (antes de la migración 5). */
+function rbac_ajustes_usuario(mysqli $conn, int $usuarioId): array {
+    try {
+        return db_all($conn, 'SELECT modulo, accion, tipo FROM usuario_permisos WHERE usuario_id = ?', 'i', [$usuarioId]);
+    } catch (mysqli_sql_exception $e) {
+        return [];
+    }
 }
 
 function rbac_es_admin(?string $rol = null): bool {
