@@ -140,7 +140,7 @@ function sesion_cargar_usuario(mysqli $conn, int $userId): bool {
     $_SESSION['rol'] = $user['rol'];
     $_SESSION['cliente_id'] = $user['cliente_id'] !== null ? (int)$user['cliente_id'] : null;
     $_SESSION['debe_cambiar_password'] = (int)$user['debe_cambiar_password'] === 1;
-    $_SESSION['permisos'] = rbac_cargar_permisos($conn, (string)$user['rol']);
+    $_SESSION['permisos'] = rbac_cargar_permisos($conn, (string)$user['rol'], (int)$user['id']);
     return true;
 }
 

@@ -220,6 +220,77 @@ check('Editar un usuario cuyo rol está inactivo, sin cambiar el rol', $s === 20
 [$s, $r] = $admin->req('POST', 'usuarios/gestionar.php', formEdicion(buscar($admin, $uOper), ['rol' => $codigo]));
 check('No se puede asignar un rol inactivo a otro usuario (422)', $s === 422, [$s, $r]);
 
+echo "== Permisos personalizados por usuario (sin tocar el rol) ==\n";
+// Dos usuarios con el mismo rol Gerencia: a uno se le agregan y quitan permisos; el otro no debe verse afectado.
+$g1 = buscar($admin, "gerencia$uid");
+[$s, $r] = $admin->req('POST', 'usuarios/gestionar.php', ['nombre' => 'Gerencia Dos', 'usuario' => "gerdos$uid", 'password' => 'GerenciaDos2026', 'rol' => 'gerencia', 'estado' => 'activo']);
+$g2Id = (int)($r['id'] ?? 0);
+foreach ([["gerencia$uid", 'ClaveBuena2026'], ["gerdos$uid", 'GerenciaDos2026']] as [$usr, $pw]) {
+    $c = new Cliente($base); $c->login($usr, $pw); $c->req('POST', 'usuarios/mi_password.php', ['actual' => $pw, 'nueva' => $pw . 'z']);
+}
+$cg1 = new Cliente($base); $cg1->login("gerencia$uid", 'ClaveBuena2026z');
+$cg2 = new Cliente($base); $cg2->login("gerdos$uid", 'GerenciaDos2026z');
+[$s, $r] = $admin->req('GET', 'usuarios/permisos_usuario.php?id=' . $g1['id']);
+check('Ver permisos de un usuario (rol, ajustes y efectivos)', $s === 200 && isset($r['rol'], $r['efectivos']) && $r['ajustes'] === [], $r);
+$efectivos = $r['efectivos'];
+$rolAntes = $r['rol'];
+check('Gerencia puede ver auditoría por su rol', in_array('ver', $efectivos['auditoria'] ?? [], true), $efectivos);
+[$s] = $cg1->req('GET', 'auditoria/index.php');
+check('…y el usuario lo comprueba (200)', $s === 200, $s);
+[$s] = $cg1->req('GET', 'usuarios/index.php');
+check('Gerencia no ve usuarios por su rol (403)', $s === 403, $s);
+
+$nuevos = $efectivos;
+unset($nuevos['auditoria']);                      // quitar
+$nuevos['usuarios'] = ['ver'];                    // agregar
+[$s, $r] = $admin->req('POST', 'usuarios/permisos_usuario.php', ['id' => $g1['id'], 'permisos' => $nuevos]);
+check('Guardar permisos personalizados del usuario', $s === 200 && ($r['ajustes'] ?? 0) > 0, [$s, $r]);
+[$s] = $cg1->req('GET', 'auditoria/index.php');
+check('Al usuario se le quitó auditoría (403) en su siguiente petición', $s === 403, $s);
+[$s] = $cg1->req('GET', 'usuarios/index.php');
+check('Al usuario se le agregó ver usuarios (200)', $s === 200, $s);
+[$s, $r] = $cg1->req('GET', 'login/validar.php?action=me');
+check('El menú del usuario recibe los permisos ajustados', !isset($r['user']['permisos']['auditoria']) && in_array('ver', $r['user']['permisos']['usuarios'] ?? [], true), $r['user']['permisos'] ?? $r);
+[$s] = $cg2->req('GET', 'auditoria/index.php');
+check('Otro usuario con el mismo rol NO se ve afectado (auditoría 200)', $s === 200, $s);
+[$s] = $cg2->req('GET', 'usuarios/index.php');
+check('…ni recibe el permiso agregado (usuarios 403)', $s === 403, $s);
+[, $r] = $admin->req('GET', 'usuarios/roles.php');
+$rolG = array_values(array_filter($r['roles'], fn($x) => $x['codigo'] === 'gerencia'))[0];
+check('El rol general Gerencia no cambió', $rolG['permisos'] == $rolAntes, [$rolG['permisos'], $rolAntes]);
+check('El listado marca al usuario con permisos personalizados', (int)buscar($admin, "gerencia$uid")['ajustes_permisos'] > 0 && (int)buscar($admin, "gerdos$uid")['ajustes_permisos'] === 0);
+[$s, $r] = $admin->req('POST', 'usuarios/permisos_usuario.php', ['id' => $g1['id'], 'permisos' => ['facturas' => ['crear']]]);
+[, $r] = $admin->req('GET', 'usuarios/permisos_usuario.php?id=' . $g1['id']);
+check('Marcar una acción agrega «Ver» del mismo módulo', in_array('ver', $r['efectivos']['facturas'] ?? [], true) && in_array('crear', $r['efectivos']['facturas'] ?? [], true), $r['efectivos']);
+
+$casosPerm = [
+    'Módulo inexistente' => ['id' => $g1['id'], 'permisos' => ['nada' => ['ver']]],
+    'Acción que no aplica' => ['id' => $g1['id'], 'permisos' => ['dashboard' => ['anular']]],
+    'Portal a un usuario interno' => ['id' => $g1['id'], 'permisos' => ['portal' => ['ver']]],
+    'Usuario administrador' => ['id' => $adminId, 'permisos' => []],
+    'Usuario Cliente' => ['id' => $portalId, 'permisos' => []],
+    'Usuario inexistente' => ['id' => 999999999, 'permisos' => []],
+];
+foreach ($casosPerm as $nombre => $body) {
+    [$s, $r] = $admin->req('POST', 'usuarios/permisos_usuario.php', $body);
+    check("Rechaza permisos personalizados: $nombre (422)", $s === 422, [$s, $r]);
+}
+[$s] = $cg2->req('POST', 'usuarios/permisos_usuario.php', ['id' => $g2Id, 'permisos' => ['usuarios' => ['ver', 'crear', 'editar']]]);
+check('Un usuario sin permiso no puede darse permisos (403)', $s === 403, $s);
+[$s] = $cg1->req('POST', 'usuarios/permisos_usuario.php', ['id' => $g1['id'], 'permisos' => ['usuarios' => ['ver', 'editar']]]);
+check('Con «ver usuarios» tampoco puede editarlos (403)', $s === 403, $s);
+
+[$s, $r] = $admin->req('POST', 'usuarios/permisos_usuario.php', ['id' => $g1['id'], 'restablecer' => 1]);
+check('Restablecer a los permisos del rol', $s === 200 && (int)buscar($admin, "gerencia$uid")['ajustes_permisos'] === 0, [$s, $r]);
+[$s] = $cg1->req('GET', 'auditoria/index.php');
+check('Tras restablecer vuelve a ver auditoría (200)', $s === 200, $s);
+$admin->req('POST', 'usuarios/permisos_usuario.php', ['id' => $g1['id'], 'permisos' => ['dashboard' => ['ver']]]);
+[$s] = $admin->req('POST', 'usuarios/gestionar.php', formEdicion(buscar($admin, "gerencia$uid"), ['rol' => 'contabilidad']));
+check('Al cambiar el rol se descartan los permisos personalizados', $s === 200 && (int)buscar($admin, "gerencia$uid")['ajustes_permisos'] === 0, $s);
+[$s] = $admin->req('POST', 'usuarios/permisos_usuario.php', ['id' => $g2Id, 'permisos' => ['dashboard' => ['ver']]]);
+[$s, $r] = $admin->req('POST', 'usuarios/eliminar.php', ['id' => $g2Id]);
+check('Eliminar un usuario con permisos personalizados', $s === 200, [$s, $r]);
+
 echo "== Eliminar ==\n";
 [$s, $r] = $admin->req('POST', 'usuarios/eliminar.php', ['id' => $despId]);
 check('Eliminar usuario', $s === 200 && buscar($admin, "desp$uid") === null, [$s, $r]);

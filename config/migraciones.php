@@ -4,7 +4,7 @@
 // o manualmente con: php migrations/migrar.php
 // Fase 1 (base de datos) del plan de corrección de la auditoría.
 
-const VADEXSA_SCHEMA_VERSION = 4;
+const VADEXSA_SCHEMA_VERSION = 5;
 
 function vadexsa_migrar_si_hace_falta(mysqli $conn): void {
     try {
@@ -41,6 +41,15 @@ function vadexsa_migrar_si_hace_falta(mysqli $conn): void {
             // Clientes frecuentes (directorio) y clientes de paso (registrados desde el servicio, una sola vez).
             mig_columna($conn, 'clientes', 'categoria', "VARCHAR(10) NOT NULL DEFAULT 'frecuente'");
             db_query($conn, 'INSERT INTO schema_version (version, descripcion) VALUES (4, ?)', 's', ['Categoría de cliente: frecuente o de paso']);
+        }
+        if ($version < 5) {
+            // Ajustes de permisos por usuario sobre los de su rol: 'agregar' concede una acción que el rol no tiene,
+            // 'quitar' retira una que el rol sí tiene. El rol general no se modifica.
+            mysqli_query($conn, "CREATE TABLE IF NOT EXISTS usuario_permisos (
+                usuario_id INT NOT NULL, modulo VARCHAR(40) NOT NULL, accion VARCHAR(20) NOT NULL, tipo ENUM('agregar','quitar') NOT NULL,
+                PRIMARY KEY (usuario_id, modulo, accion),
+                CONSTRAINT fk_up_usuario FOREIGN KEY (usuario_id) REFERENCES usuarios(id) ON DELETE CASCADE) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+            db_query($conn, 'INSERT INTO schema_version (version, descripcion) VALUES (5, ?)', 's', ['Permisos personalizados por usuario']);
         }
     } finally {
         mysqli_query($conn, 'SELECT RELEASE_LOCK(CONCAT(DATABASE(), ":migracion"))');

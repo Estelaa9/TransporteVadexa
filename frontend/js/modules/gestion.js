@@ -137,6 +137,18 @@ export async function renderUsuarios(container) {
         <div class="users-admin-heading"><div><h3>Cuentas registradas</h3><p>Desactivar una cuenta revoca su acceso en la siguiente petición.</p></div></div>
         <div class="tms-table-container"><table class="tms-table"><thead><tr><th>Nombre</th><th>Usuario</th><th>Rol</th><th>Cliente</th><th>Estado</th><th>Último acceso</th><th></th></tr></thead><tbody id="us-body"></tbody></table></div>
       </section>
+      <form id="up-form" class="users-admin-card" hidden>
+        <h3 id="up-title"></h3>
+        <p class="muted">Estos cambios aplican <strong>solo a este usuario</strong>; el rol general no se modifica. En verde, permisos agregados al usuario; tachados en rojo, permisos del rol que se le quitaron. Si luego cambia el rol del usuario, sus permisos personalizados se descartan.</p>
+        <div class="tms-table-container"><table class="perm-matrix"><thead id="up-head"></thead><tbody id="up-matrix"></tbody></table></div>
+        <p id="up-resumen" class="muted"></p>
+        <p id="up-error" role="alert" class="text-danger"></p>
+        <div class="users-admin-actions" style="margin-top:12px">
+          <button class="btn-tms btn-tms-primary" type="submit" id="up-save">Guardar permisos del usuario</button>
+          <button class="btn-tms btn-tms-default" type="button" id="up-reset">Restablecer a los del rol</button>
+          <button class="btn-tms btn-tms-default" type="button" id="up-close">Cerrar</button>
+        </div>
+      </form>
     </section>
     <section id="tab-ro" hidden>
       <div class="users-admin-card">
@@ -167,12 +179,79 @@ export async function renderUsuarios(container) {
   });
   const rolNombre = codigo => roles.find(r => r.codigo === codigo)?.nombre || codigo;
 
+  // El administrador siempre tiene todo y el Cliente solo el portal: no se personalizan. Nadie edita los suyos.
+  const permisosPersonalizables = u => !['administrador', 'admin', 'cliente'].includes(u.rol) && String(u.id) !== String(auth.getUser()?.id);
+
+  let permUser = null;
+  async function abrirPermisosUsuario(id) {
+    const f = $('#up-form');
+    $('#up-error').textContent = '';
+    try {
+      const r = await api.get('usuarios/permisos_usuario.php', { id });
+      permUser = r;
+      const accs = Object.keys(r.acciones);
+      const delRol = (m, a) => (r.rol[m] || []).includes(a);
+      const efectivo = (m, a) => (r.efectivos[m] || []).includes(a);
+      $('#up-title').textContent = `Permisos de ${r.usuario.nombre} (${r.usuario.usuario}) · rol ${r.usuario.rol_nombre || r.usuario.rol}`;
+      $('#up-head').innerHTML = `<tr><th>Módulo</th>${accs.map(a => `<th>${esc(r.acciones[a])}</th>`).join('')}</tr>`;
+      $('#up-matrix').innerHTML = Object.entries(r.modulos).filter(([m]) => m !== 'portal').map(([m, def]) => `<tr>
+        <td>${esc(def.nombre)}<small>${esc(def.descripcion)}</small></td>
+        ${accs.map(a => def.acciones.includes(a) ? `<td><input type="checkbox" data-mod="${esc(m)}" data-acc="${esc(a)}" data-rol="${delRol(m, a) ? 1 : 0}"
+          aria-label="${esc(def.nombre)}: ${esc(r.acciones[a])}" ${efectivo(m, a) ? 'checked' : ''}></td>` : '<td>—</td>').join('')}</tr>`).join('');
+      marcarDiferencias();
+      f.hidden = false;
+      f.scrollIntoView({ behavior: 'smooth' });
+    } catch (err) { showToast(err.message, 'error'); }
+  }
+  function marcarDiferencias() {
+    let agregados = 0, quitados = 0;
+    $('#up-matrix').querySelectorAll('[data-mod]').forEach(c => {
+      const rol = c.dataset.rol === '1';
+      const td = c.closest('td');
+      td.classList.toggle('perm-add', c.checked && !rol);
+      td.classList.toggle('perm-del', !c.checked && rol);
+      td.title = c.checked && !rol ? 'Agregado a este usuario (el rol no lo tiene)' : !c.checked && rol ? 'Quitado a este usuario (el rol sí lo tiene)' : '';
+      if (c.checked && !rol) agregados++;
+      if (!c.checked && rol) quitados++;
+    });
+    $('#up-resumen').textContent = agregados || quitados
+      ? `Respecto del rol: ${agregados} permiso(s) agregado(s) y ${quitados} quitado(s).`
+      : 'Sin diferencias: el usuario tiene exactamente los permisos de su rol.';
+  }
+  $('#up-matrix').addEventListener('change', e => {
+    const c = e.target.closest('[data-mod]');
+    if (!c) return;
+    // «Ver» acompaña a cualquier otra acción del módulo; quitar «Ver» quita las demás.
+    const fila = [...$('#up-matrix').querySelectorAll('[data-mod]')].filter(x => x.dataset.mod === c.dataset.mod);
+    const ver = fila.find(x => x.dataset.acc === 'ver');
+    if (ver && c !== ver && c.checked) ver.checked = true;
+    if (ver && c === ver && !c.checked) fila.forEach(x => { x.checked = false; });
+    marcarDiferencias();
+  });
+  async function guardarPermisosUsuario(restablecer) {
+    if (!permUser) return;
+    if (restablecer && !confirm(`¿Quitar los permisos personalizados de ${permUser.usuario.nombre}? Tendrá exactamente los permisos de su rol.`)) return;
+    const permisos = {};
+    $('#up-matrix').querySelectorAll('[data-mod]:checked').forEach(c => { (permisos[c.dataset.mod] = permisos[c.dataset.mod] || []).push(c.dataset.acc); });
+    try {
+      const id = permUser.usuario.id;
+      await api.post('usuarios/permisos_usuario.php', restablecer ? { id, restablecer: 1 } : { id, permisos });
+      showToast(restablecer ? 'Permisos restablecidos a los del rol.' : 'Permisos del usuario guardados. Se aplican en su siguiente petición.');
+      await load();
+      await abrirPermisosUsuario(id);
+    } catch (err) { $('#up-error').textContent = err.message; showToast(err.message, 'error'); }
+  }
+  $('#up-form').onsubmit = e => { e.preventDefault(); guardarPermisosUsuario(false); };
+  $('#up-reset').onclick = () => guardarPermisosUsuario(true);
+  $('#up-close').onclick = () => { $('#up-form').hidden = true; permUser = null; };
+
   function renderUsers() {
     $('#us-body').innerHTML = users.map(u => `<tr>
-      <td>${esc(u.nombre)}</td><td>${esc(u.usuario)}</td><td>${esc(rolNombre(u.rol))}</td><td>${esc(u.cliente || '')}</td>
+      <td>${esc(u.nombre)}</td><td>${esc(u.usuario)}</td><td>${esc(rolNombre(u.rol))}${Number(u.ajustes_permisos) ? '<br><small class="perm-badge">permisos personalizados</small>' : ''}</td><td>${esc(u.cliente || '')}</td>
       <td>${esc(u.estado)}${Number(u.bloqueado) ? ' · <strong>bloqueada</strong>' : ''}${Number(u.debe_cambiar_password) ? '<br><small>debe cambiar contraseña</small>' : ''}</td>
       <td>${esc(u.ultimo_acceso || '—')}</td>
       <td>${puedeEditar ? `<button class="btn-tms btn-tms-default" type="button" data-edit-user="${esc(u.id)}">Editar</button>` : ''}
+        ${puedeEditar && permisosPersonalizables(u) ? ` <button class="btn-tms btn-tms-default" type="button" data-perm-user="${esc(u.id)}">Permisos</button>` : ''}
         ${puedeEliminar && String(u.id) !== String(auth.getUser()?.id) ? ` <button class="btn-tms btn-tms-danger" type="button" data-del-user="${esc(u.id)}">Eliminar</button>` : ''}</td></tr>`).join('')
       || '<tr><td colspan="7">No hay cuentas registradas.</td></tr>';
   }
@@ -262,6 +341,8 @@ export async function renderUsuarios(container) {
     };
   }
   $('#us-body').onclick = e => {
+    const perm = e.target.closest('[data-perm-user]');
+    if (perm) return abrirPermisosUsuario(perm.dataset.permUser);
     const del = e.target.closest('[data-del-user]');
     if (del) return eliminarUsuario(users.find(x => String(x.id) === del.dataset.delUser));
     const b = e.target.closest('[data-edit-user]');
